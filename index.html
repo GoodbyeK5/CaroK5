@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cờ Ca rô (Gomoku) - 15x15</title>
+    <!-- Tải Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Tải Google Fonts: Plus Jakarta Sans & Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc;
+            background-image: radial-gradient(#e2e8f0 1px, transparent 1px);
+            background-size: 24px 24px;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* Bàn cờ co giãn linh hoạt giữ tỷ lệ vuông */
+        .board-wrapper {
+            width: 100%;
+            max-width: 600px;
+            aspect-ratio: 1 / 1;
+        }
+
+        /* Từng ô cờ */
+        .cell {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            user-select: none;
+            transition: background-color 0.15s ease;
+        }
+
+        .cell:hover:not(.occupied):not(.game-over) {
+            background-color: #e2e8f0;
+        }
+
+        /* Hiệu ứng xuất hiện quân cờ */
+        @keyframes popIn {
+            0% { transform: scale(0.3); opacity: 0; }
+            70% { transform: scale(1.1); }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        .piece-svg {
+            width: 78%;
+            height: 78%;
+            animation: popIn 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+
+        /* Đánh dấu nước đi vừa đánh */
+        .last-move::after {
+            content: '';
+            position: absolute;
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background-color: #f59e0b;
+            top: 3px;
+            right: 3px;
+            box-shadow: 0 0 0 1px rgba(255,255,255,0.9);
+        }
+
+        /* Tô sáng ô thắng cuộc */
+        @keyframes winPulse {
+            0%, 100% { background-color: #fef08a; }
+            50% { background-color: #fde047; }
+        }
+
+        .win-cell {
+            animation: winPulse 1.2s ease-in-out infinite;
+        }
+
+        /* Hiệu ứng nút bấm nổi */
+        .btn-game {
+            transition: all 0.15s ease;
+        }
+        .btn-game:active:not(:disabled) {
+            transform: translateY(2px);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center p-3 sm:p-6 text-slate-800">
+
+    <!-- Container chính -->
+    <div class="w-full max-w-4xl flex flex-col lg:flex-row gap-5 items-center lg:items-start justify-center">
+        
+        <!-- Cột trái / Phần đầu: Thông tin & Bảng điều khiển -->
+        <div class="w-full lg:w-72 flex flex-col gap-4 shrink-0">
+            
+            <!-- Tiêu đề -->
+            <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200/80 text-center lg:text-left">
+                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 text-indigo-600 text-xs font-semibold mb-2">
+                    <span>15 × 15</span> • <span>5 Quân thắng</span>
+                </div>
+                <h1 class="text-2xl font-extrabold tracking-tight text-slate-900">Cờ Ca rô</h1>
+                <p class="text-sm text-slate-500 mt-1">Gomoku cổ điển với giao diện hiện đại</p>
+            </div>
+
+            <!-- Chọn chế độ chơi -->
+            <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80">
+                <label class="text-xs font-semibold uppercase tracking-wider text-slate-400 block mb-2.5">Chế độ chơi</label>
+                <div class="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl">
+                    <button id="modePvP" onclick="setGameMode('pvp')" class="btn-game py-2 px-3 rounded-lg text-sm font-semibold transition-all bg-white text-slate-900 shadow-sm">
+                        👥 2 Người
+                    </button>
+                    <button id="modePvAI" onclick="setGameMode('ai')" class="btn-game py-2 px-3 rounded-lg text-sm font-semibold transition-all text-slate-500 hover:text-slate-800">
+                        🤖 Với Máy
+                    </button>
+                </div>
+            </div>
+
+            <!-- Bảng tỷ số -->
+            <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80">
+                <label class="text-xs font-semibold uppercase tracking-wider text-slate-400 block mb-3">Bảng tỷ số</label>
+                <div class="grid grid-cols-2 gap-3">
+                    <div id="scoreCardX" class="flex flex-col items-center p-3 rounded-xl border-2 border-blue-500 bg-blue-50/50 transition-all">
+                        <span class="text-xs font-bold text-blue-600 mb-1" id="labelX">Người chơi X</span>
+                        <span id="scoreX" class="text-2xl font-extrabold text-slate-900">0</span>
+                    </div>
+                    <div id="scoreCardO" class="flex flex-col items-center p-3 rounded-xl border-2 border-transparent bg-slate-50 transition-all">
+                        <span class="text-xs font-bold text-rose-500 mb-1" id="labelO">Người chơi O</span>
+                        <span id="scoreO" class="text-2xl font-extrabold text-slate-900">0</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Thông báo lượt đi / Trạng thái -->
+            <div id="statusBox" class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div id="turnIndicator" class="w-9 h-9 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center font-black text-lg">
+                        X
+                    </div>
+                    <div>
+                        <p class="text-xs text-slate-400 font-medium" id="statusSub">Trạng thái</p>
+                        <p class="text-sm font-bold text-slate-800" id="statusText">Đến lượt quân X</p>
+                    </div>
+                </div>
+                <span id="moveCountBadge" class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-500">0 nước</span>
+            </div>
+
+            <!-- Các nút điều khiển -->
+            <div class="grid grid-cols-2 gap-3">
+                <button id="btnUndo" onclick="undoMove()" disabled class="btn-game flex items-center justify-center gap-2 py-3 px-4 rounded-xl font-semibold text-sm bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 shadow-sm disabled:opacity-40 disabled:cursor-not-allowed">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 15L3 9m0 0l6-6M3 9h12a6 6 0 010 12h-3"/></svg>
+                    Đi lại
+                </button>
+                <button id="btnReset" onclick="resetGame()" class="btn-game flex items-center justify-center gap-2 py-3 px-4 rounded-xl font-semibold text-sm bg-slate-900 text-white hover:bg-slate-800 shadow-sm">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99"/></svg>
+                    Chơi lại
+                </button>
+            </div>
+
+        </div>
+
+        <!-- Cột phải: Bàn cờ 15x15 -->
+        <div class="w-full max-w-[600px] flex flex-col items-center">
+            <div class="board-wrapper bg-white p-2 sm:p-3 rounded-2xl shadow-lg border border-slate-200">
+                <div id="board" class="w-full h-full grid grid-cols-15 grid-rows-15 border border-slate-300 rounded-lg overflow-hidden bg-slate-50" style="display: grid; grid-template-columns: repeat(15, 1fr); grid-template-rows: repeat(15, 1fr);">
+                    <!-- Các ô cờ sẽ được tạo tự động bằng JavaScript -->
+                </div>
+            </div>
+            <p class="text-xs text-slate-400 mt-3 text-center">Mẹo: Chạm vào ô trống để đặt quân. Nối đủ 5 quân liên tiếp theo hàng ngang, dọc hoặc chéo để chiến thắng.</p>
+        </div>
+
+    </div>
+
+    <!-- Modal thông báo chiến thắng (thay thế alert) -->
+    <div id="winModal" class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm hidden items-center justify-center p-4 z-50">
+        <div class="bg-white rounded-3xl p-6 sm:p-8 max-w-sm w-full shadow-2xl border border-slate-100 text-center transform transition-all">
+            <div id="winIcon" class="w-16 h-16 mx-auto mb-4 rounded-2xl flex items-center justify-center text-3xl font-black bg-amber-100 text-amber-600">
+                🏆
+            </div>
+            <h2 id="winTitle" class="text-2xl font-extrabold text-slate-900 mb-1">Chiến thắng!</h2>
+            <p id="winDesc" class="text-slate-500 text-sm mb-6">Người chơi X đã nối thành công 5 quân cờ.</p>
+            <div class="flex gap-3">
+                <button onclick="closeModal()" class="btn-game flex-1 py-3 px-4 rounded-xl font-semibold text-sm bg-slate-100 text-slate-700 hover:bg-slate-200">
+                    Xem bàn cờ
+                </button>
+                <button onclick="resetGame()" class="btn-game flex-1 py-3 px-4 rounded-xl font-semibold text-sm bg-indigo-600 text-white hover:bg-indigo-700 shadow-md shadow-indigo-200">
+                    Ván mới
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ===== CẤU HÌNH & TRẠNG THÁI GAME =====
+        const BOARD_SIZE = 15;
+        let board = [];
+        let currentPlayer = 'X'; // X luôn đi trước
+        let gameMode = 'pvp';    // 'pvp' hoặc 'ai'
+        let isGameOver = false;
+        let isAIThinking = false;
+        let moveHistory = [];    // Lưu lịch sử nước đi để Undo
+        let scores = { X: 0, O: 0 };
+
+        // Các phần tử DOM
+        const boardEl = document.getElementById('board');
+        const statusTextEl = document.getElementById('statusText');
+        const statusSubEl = document.getElementById('statusSub');
+        const turnIndicatorEl = document.getElementById('turnIndicator');
+        const moveCountBadgeEl = document.getElementById('moveCountBadge');
+        const btnUndoEl = document.getElementById('btnUndo');
+        const scoreXEl = document.getElementById('scoreX');
+        const scoreOEl = document.getElementById('scoreO');
+        const scoreCardXEl = document.getElementById('scoreCardX');
+        const scoreCardOEl = document.getElementById('scoreCardO');
+        const labelOEl = document.getElementById('labelO');
+        const modePvPEl = document.getElementById('modePvP');
+        const modePvAIEl = document.getElementById('modePvAI');
+        const winModalEl = document.getElementById('winModal');
+        const winTitleEl = document.getElementById('winTitle');
+        const winDescEl = document.getElementById('winDesc');
+
+        // ===== ÂM THANH ĐƠN GIẢN (WEB AUDIO API) =====
+        let audioCtx = null;
+        function playSound(type) {
+            try {
+                if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+
+                if (type === 'move') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(520, audioCtx.currentTime);
+                    osc.frequency.exponentialRampToValueAtTime(300, audioCtx.currentTime + 0.08);
+                    gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.08);
+                    osc.start();
+                    osc.stop(audioCtx.currentTime + 0.08);
+                } else if (type === 'win') {
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(440, audioCtx.currentTime);
+                    osc.frequency.setValueAtTime(554.37, audioCtx.currentTime + 0.1);
+                    osc.frequency.setValueAtTime(659.25, audioCtx.currentTime + 0.2);
+                    gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.45);
+                    osc.start();
+                    osc.stop(audioCtx.currentTime + 0.45);
+                }
+            } catch (e) {
+                // Bỏ qua nếu trình duyệt chặn âm thanh
+            }
+        }
+
+        // ===== SVG QUÂN CỜ =====
+        const svgX = `<svg class="piece-svg text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`;
+        const svgO = `<svg class="piece-svg text-rose-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"></circle></svg>`;
+
+        // ===== KHỞI TẠO BÀN CỜ =====
+        function initBoard() {
+            board = Array.from({ length: BOARD_SIZE }, () => Array(BOARD_SIZE).fill(null));
+            boardEl.innerHTML = '';
+
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'cell border-[0.5px] border-slate-200';
+                    cell.dataset.r = r;
+                    cell.dataset.c = c;
+                    cell.addEventListener('click', () => handleCellClick(r, c));
+                    boardEl.appendChild(cell);
+                }
+            }
+
+            currentPlayer = 'X';
+            isGameOver = false;
+            isAIThinking = false;
+            moveHistory = [];
+            updateUI();
+        }
+
+        function getCellEl(r, c) {
+            return boardEl.querySelector(`[data-r="${r}"][data-c="${c}"]`);
+        }
+
+        // ===== CHUYỂN CHẾ ĐỘ CHƠI =====
+        function setGameMode(mode) {
+            if (gameMode === mode) return;
+            gameMode = mode;
+
+            if (mode === 'pvp') {
+                modePvPEl.className = 'btn-game py-2 px-3 rounded-lg text-sm font-semibold transition-all bg-white text-slate-900 shadow-sm';
+                modePvAIEl.className = 'btn-game py-2 px-3 rounded-lg text-sm font-semibold transition-all text-slate-500 hover:text-slate-800';
+                labelOEl.textContent = 'Người chơi O';
+            } else {
+                modePvAIEl.className = 'btn-game py-2 px-3 rounded-lg text-sm font-semibold transition-all bg-white text-slate-900 shadow-sm';
+                modePvPEl.className = 'btn-game py-2 px-3 rounded-lg text-sm font-semibold transition-all text-slate-500 hover:text-slate-800';
+                labelOEl.textContent = 'Máy tính (AI)';
+            }
+
+            scores = { X: 0, O: 0 };
+            scoreXEl.textContent = '0';
+            scoreOEl.textContent = '0';
+            resetGame();
+        }
+
+        // ===== XỬ LÝ NƯỚC ĐI =====
+        function handleCellClick(r, c) {
+            if (isGameOver || isAIThinking || board[r][c] !== null) return;
+
+            makeMove(r, c, currentPlayer);
+
+            // Nếu đang chơi với AI và game chưa kết thúc thì đến lượt AI
+            if (!isGameOver && gameMode === 'ai' && currentPlayer === 'O') {
+                isAIThinking = true;
+                statusTextEl.textContent = 'Máy đang suy nghĩ...';
+                setTimeout(() => {
+                    const aiMove = findBestMove();
+                    isAIThinking = false;
+                    if (aiMove && !isGameOver) {
+                        makeMove(aiMove.r, aiMove.c, 'O');
+                    }
+                }, 280);
+            }
+        }
+
+        function makeMove(r, c, player) {
+            board[r][c] = player;
+            moveHistory.push({ r, c, player });
+            playSound('move');
+
+            // Bỏ đánh dấu nước đi cũ
+            if (moveHistory.length > 1) {
+                const prev = moveHistory[moveHistory.length - 2];
+                getCellEl(prev.r, prev.c).classList.remove('last-move');
+            }
+
+            // Vẽ quân cờ mới
+            const cell = getCellEl(r, c);
+            cell.innerHTML = player === 'X' ? svgX : svgO;
+            cell.classList.add('occupied', 'last-move');
+
+            // Kiểm tra thắng cuộc
+            const winLine = checkWin(r, c, player);
+            if (winLine) {
+                isGameOver = true;
+                highlightWin(winLine);
+                scores[player]++;
+                scoreXEl.textContent = scores.X;
+                scoreOEl.textContent = scores.O;
+                playSound('win');
+
+                const winnerName = player === 'X' ? 'Người chơi X' : (gameMode === 'ai' ? 'Máy tính (AI)' : 'Người chơi O');
+                statusSubEl.textContent = 'Kết thúc';
+                statusTextEl.textContent = `${winnerName} thắng!`;
+                
+                // Hiển thị modal thông báo
+                winTitleEl.textContent = `${winnerName} chiến thắng!`;
+                winDescEl.textContent = `Chuỗi 5 quân ${player} liên tiếp đã được hoàn thành sau ${moveHistory.length} nước đi.`;
+                setTimeout(() => {
+                    winModalEl.classList.remove('hidden');
+                    winModalEl.classList.add('flex');
+                }, 400);
+                updateUI(true);
+                return;
+            }
+
+            // Kiểm tra hòa
+            if (moveHistory.length === BOARD_SIZE * BOARD_SIZE) {
+                isGameOver = true;
+                statusSubEl.textContent = 'Kết thúc';
+                statusTextEl.textContent = 'Hòa cờ!';
+                winTitleEl.textContent = 'Ván đấu Hòa!';
+                winDescEl.textContent = 'Bàn cờ đã kín mà chưa có người chiến thắng.';
+                winModalEl.classList.remove('hidden');
+                winModalEl.classList.add('flex');
+                updateUI(true);
+                return;
+            }
+
+            // Đổi lượt
+            currentPlayer = player === 'X' ? 'O' : 'X';
+            updateUI();
+        }
+
+        // ===== CẬP NHẬT GIAO DIỆN =====
+        function updateUI(skipStatus = false) {
+            moveCountBadgeEl.textContent = `${moveHistory.length} nước`;
+            btnUndoEl.disabled = moveHistory.length === 0 || isAIThinking;
+
+            if (!skipStatus && !isGameOver) {
+                statusSubEl.textContent = 'Lượt hiện tại';
+                if (currentPlayer === 'X') {
+                    statusTextEl.textContent = 'Đến lượt quân X';
+                    turnIndicatorEl.textContent = 'X';
+                    turnIndicatorEl.className = 'w-9 h-9 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center font-black text-lg';
+                    scoreCardXEl.className = 'flex flex-col items-center p-3 rounded-xl border-2 border-blue-500 bg-blue-50/60 transition-all';
+                    scoreCardOEl.className = 'flex flex-col items-center p-3 rounded-xl border-2 border-transparent bg-slate-50 transition-all';
+                } else {
+                    statusTextEl.textContent = gameMode === 'ai' ? 'Đến lượt Máy (O)' : 'Đến lượt quân O';
+                    turnIndicatorEl.textContent = 'O';
+                    turnIndicatorEl.className = 'w-9 h-9 rounded-xl bg-rose-100 text-rose-500 flex items-center justify-center font-black text-lg';
+                    scoreCardOEl.className = 'flex flex-col items-center p-3 rounded-xl border-2 border-rose-500 bg-rose-50/60 transition-all';
+                    scoreCardXEl.className = 'flex flex-col items-center p-3 rounded-xl border-2 border-transparent bg-slate-50 transition-all';
+                }
+            }
+        }
+
+        // ===== ĐI LẠI (UNDO) =====
+        function undoMove() {
+            if (moveHistory.length === 0 || isAIThinking) return;
+
+            // Nếu chơi với AI thì lùi lại 2 nước (cả nước của AI và người)
+            const steps = (gameMode === 'ai' && moveHistory.length >= 2 && !isGameOver) ? 2 : 1;
+
+            // Nếu vừa kết thúc game mà Undo thì gỡ trạng thái thắng
+            if (isGameOver) {
+                const lastWinner = moveHistory[moveHistory.length - 1].player;
+                // Chỉ trừ điểm nếu trước đó có người thắng (không phải hòa)
+                if (moveHistory.length < BOARD_SIZE * BOARD_SIZE || checkWin(moveHistory[moveHistory.length - 1].r, moveHistory[moveHistory.length - 1].c, lastWinner)) {
+                    scores[lastWinner] = Math.max(0, scores[lastWinner] - 1);
+                    scoreXEl.textContent = scores.X;
+                    scoreOEl.textContent = scores.O;
+                }
+                isGameOver = false;
+                document.querySelectorAll('.win-cell').forEach(el => el.classList.remove('win-cell'));
+                document.querySelectorAll('.game-over').forEach(el => el.classList.remove('game-over'));
+            }
+
+            for (let i = 0; i < steps; i++) {
+                const last = moveHistory.pop();
+                if (!last) break;
+                board[last.r][last.c] = null;
+                const cell = getCellEl(last.r, last.c);
+                cell.innerHTML = '';
+                cell.classList.remove('occupied', 'last-move');
+                currentPlayer = last.player;
+            }
+
+            // Đánh dấu lại nước đi cuối mới
+            if (moveHistory.length > 0) {
+                const prev = moveHistory[moveHistory.length - 1];
+                getCellEl(prev.r, prev.c).classList.add('last-move');
+            }
+
+            updateUI();
+        }
+
+        // ===== CHƠI LẠI / ĐÓNG MODAL =====
+        function resetGame() {
+            closeModal();
+            initBoard();
+        }
+
+        function closeModal() {
+            winModalEl.classList.add('hidden');
+            winModalEl.classList.remove('flex');
+        }
+
+        // ===== KIỂM TRA THẮNG 5 QUÂN =====
+        const DIRECTIONS = [
+            [0, 1],  // Ngang
+            [1, 0],  // Dọc
+            [1, 1],  // Chéo chính
+            [1, -1]  // Chéo phụ
+        ];
+
+        function checkWin(r, c, player) {
+            for (const [dr, dc] of DIRECTIONS) {
+                const line = [{ r, c }];
+
+                // Quét chiều dương
+                for (let i = 1; i < 5; i++) {
+                    const nr = r + dr * i, nc = c + dc * i;
+                    if (nr >= 0 && nr < BOARD_SIZE && nc >= 0 && nc < BOARD_SIZE && board[nr][nc] === player) {
+                        line.push({ r: nr, c: nc });
+                    } else break;
+                }
+
+                // Quét chiều âm
+                for (let i = 1; i < 5; i++) {
+                    const nr = r - dr * i, nc = c - dc * i;
+                    if (nr >= 0 && nr < BOARD_SIZE && nc >= 0 && nc < BOARD_SIZE && board[nr][nc] === player) {
+                        line.push({ r: nr, c: nc });
+                    } else break;
+                }
+
+                if (line.length >= 5) return line;
+            }
+            return null;
+        }
+
+        function highlightWin(line) {
+            document.querySelectorAll('.cell').forEach(el => el.classList.add('game-over'));
+            line.forEach(pos => {
+                getCellEl(pos.r, pos.c).classList.add('win-cell');
+            });
+        }
+
+        // ===== THUẬT TOÁN AI ĐÁNH GIÁ ĐIỂM THẾ CỜ =====
+        function findBestMove() {
+            // Nếu bàn cờ trống thì đánh ở giữa
+            if (moveHistory.length === 0) {
+                return { r: Math.floor(BOARD_SIZE / 2), c: Math.floor(BOARD_SIZE / 2) };
+            }
+
+            let bestScore = -1;
+            let bestMoves = [];
+
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    if (board[r][c] !== null) continue;
+                    // Chỉ xét các ô trống nằm gần ít nhất 1 quân cờ đã đánh (phạm vi 2 ô)
+                    if (!hasNeighbor(r, c, 2)) continue;
+
+                    const attackScore = evaluatePosition(r, c, 'O');
+                    const defenseScore = evaluatePosition(r, c, 'X');
+                    // Ưu tiên tấn công nhẹ hoặc chặn gấp khi đối thủ có chuỗi 3, 4
+                    const totalScore = attackScore * 1.1 + defenseScore;
+
+                    if (totalScore > bestScore) {
+                        bestScore = totalScore;
+                        bestMoves = [{ r, c }];
+                    } else if (totalScore === bestScore) {
+                        bestMoves.push({ r, c });
+                    }
+                }
+            }
+
+            // Chọn ngẫu nhiên trong các ô tốt nhất để nước đi tự nhiên hơn
+            return bestMoves[Math.floor(Math.random() * bestMoves.length)];
+        }
+
+        function hasNeighbor(r, c, radius) {
+            for (let dr = -radius; dr <= radius; dr++) {
+                for (let dc = -radius; dc <= radius; dc++) {
+                    if (dr === 0 && dc === 0) continue;
+                    const nr = r + dr, nc = c + dc;
+                    if (nr >= 0 && nr < BOARD_SIZE && nc >= 0 && nc < BOARD_SIZE && board[nr][nc] !== null) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        // Điểm số cho từng mẫu hình liên tiếp
+        function getPatternScore(count, openEnds) {
+            if (count >= 5) return 100000;
+            if (count === 4 && openEnds === 2) return 15000;
+            if (count === 4 && openEnds === 1) return 2500;
+            if (count === 3 && openEnds === 2) return 2000;
+            if (count === 3 && openEnds === 1) return 300;
+            if (count === 2 && openEnds === 2) return 150;
+            if (count === 2 && openEnds === 1) return 30;
+            if (count === 1 && openEnds === 2) return 10;
+            return 0;
+        }
+
+        function evaluatePosition(r, c, player) {
+            let score = 0;
+
+            for (const [dr, dc] of DIRECTIONS) {
+                let count = 1;
+                let openEnds = 0;
+
+                // Hướng dương
+                let i = 1;
+                while (true) {
+                    const nr = r + dr * i, nc = c + dc * i;
+                    if (nr < 0 || nr >= BOARD_SIZE || nc < 0 || nc >= BOARD_SIZE) break;
+                    if (board[nr][nc] === player) {
+                        count++;
+                        i++;
+                    } else if (board[nr][nc] === null) {
+                        openEnds++;
+                        break;
+                    } else {
+                        break;
+                    }
+                }
+
+                // Hướng âm
+                let j = 1;
+                while (true) {
+                    const nr = r - dr * j, nc = c - dc * j;
+                    if (nr < 0 || nr >= BOARD_SIZE || nc < 0 || nc >= BOARD_SIZE) break;
+                    if (board[nr][nc] === player) {
+                        count++;
+                        j++;
+                    } else if (board[nr][nc] === null) {
+                        openEnds++;
+                        break;
+                    } else {
+                        break;
+                    }
+                }
+
+                score += getPatternScore(count, openEnds);
+            }
+
+            // Cộng nhẹ điểm ưu tiên gần trung tâm bàn cờ
+            const center = Math.floor(BOARD_SIZE / 2);
+            const distFromCenter = Math.abs(r - center) + Math.abs(c - center);
+            score += Math.max(0, 14 - distFromCenter);
+
+            return score;
+        }
+
+        // Bắt đầu game khi tải xong trang
+        window.onload = initBoard;
+    </script>
+</body>
+</html>
